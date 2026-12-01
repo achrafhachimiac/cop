@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cop</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root { --bg: #08080A; --surface: #121216; --line: #222228; --text: #F4F2EF; --text-2: #A3A1A8; --text-3: #8A8891;
+          --accent: #FF5B1A; --ok: #3DD68C; --warn: #F5B83D; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  header img { width: 30px; height: 30px; }
+  header b { color: var(--accent); }
+  .wordmark { font-weight: 700; font-size: 17px; }
+  main { max-width: 880px; margin: 0 auto; padding: 20px 16px 60px; }
+  .status { display: flex; align-items: center; gap: 8px; color: var(--text-2); margin-bottom: 18px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); }
+  .dot.ok { background: var(--ok); } .dot.down { background: var(--warn); }
+  .call { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 12px 14px; margin-bottom: 10px; }
+  .meta { display: flex; gap: 12px; color: var(--text-3); font-size: 13px; }
+  .act { margin-top: 6px; }
+  .act.blk, .act.wait { color: var(--accent); }
+  .why { color: var(--text-2); font-size: 13px; }
+  .rules { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .rule { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--text-2); }
+  .rule.high, .rule.crit { border-color: var(--accent); color: var(--text); }
+  .empty { color: var(--text-2); }
+  code { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+</style>
+</head>
+<body>
+<header><img src="/favicon.svg" alt=""><span class="wordmark">Agent<b>Cop</b></span></header>
+<main>
+  <div class="status"><span class="dot" id="dot"></span><span id="state">…</span></div>
+  <div id="calls"></div>
+</main>
+<script>
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const at = (t) => new Date(t * 1000).toLocaleTimeString();
+async function tick() {
+  let d;
+  try { d = await (await fetch("/api/log")).json(); } catch (e) { return; }
+  const dot = document.getElementById("dot"), state = document.getElementById("state");
+  dot.className = "dot" + (d.reached === true ? " ok" : d.reached === false ? " down" : "");
+  state.textContent = !d.keyed ? "No cop- key: run cop up again."
+    : d.reached === false ? "Agent Cop can't be reached: calls pass unchecked."
+    : d.reached ? "On patrol." : "On patrol, waiting for your agent's first call.";
+  const box = document.getElementById("calls");
+  if (!d.calls.length) {
+    box.innerHTML = `<p class="empty">Point your agent at <code>${location.origin}/v1</code>. Its own key stays with it.</p>`;
+    return;
+  }
+  box.innerHTML = d.calls.map((c) => `<div class="call">
+      <div class="meta"><span>${at(c.t)}</span><span>${esc(c.model)}</span>${c.ms_judge != null && c.judged ? `<span>+${c.ms_judge} ms</span>` : ""}
+        ${c.judged ? "" : `<span>${esc(c.error || "not checked")}</span>`}</div>
+      ${(c.actions || []).map((a) => `<div class="act ${esc(a.verdict)}">${esc(a.title)}<div class="why">${esc(a.why)}</div></div>`).join("")}
+      ${(c.rules || []).length ? `<div class="rules">${c.rules.map((r) => `<span class="rule ${esc(r.sev)}" title="${esc(r.why)}">${esc(r.rule)}</span>`).join("")}</div>` : ""}
+    </div>`).join("");
+}
+tick(); setInterval(tick, 3000);
+</script>
+</body>
+</html>

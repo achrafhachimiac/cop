@@ -1,0 +1,24 @@
+[project]
+name = "agent-cop"
+version = "0.1.0"
+description = "Cop's relay: your agent's calls go straight to your model provider, with your key, and are judged by Agent Cop."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = ["fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27"]
+
+[project.scripts]
+cop = "cop.cli:main"
+
+[project.urls]
+Homepage = "https://agent-cop.com"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cop"]
+
+[tool.setuptools.package-data]
+cop = ["console.html", "favicon.svg"]

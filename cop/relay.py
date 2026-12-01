@@ -1,0 +1,203 @@
+"""Cop's relay: runs on your machine, between your agent and its model provider.
+
+Your agent calls this relay instead of OpenAI or Anthropic, with its own provider key. The relay:
+1. sends the call to your provider directly, with your key (it never goes to Agent Cop);
+2. sends the request and the provider's answer to Agent Cop's API, which runs the rules and says what to do;
+3. gives your agent the answer to pass on (an action Agent Cop blocks is replaced by a note) and keeps a log here.
+If Agent Cop can't be reached, your agent gets the provider's answer unchanged and the console says so.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+
+HOME = Path(os.environ.get("COP_HOME") or Path.home() / ".cop")
+LOG = HOME / "log.jsonl"
+LOG_KEEP = 2000
+RETRY_AFTER = 30                                               # seconds without asking Agent Cop again after a failure
+HERE = Path(__file__).resolve().parent
+# headers of your agent that go to your provider (its key among them), never to Agent Cop
+TO_PROVIDER = ("authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-organization", "openai-project",
+               "http-referer", "x-title")
+
+
+class Settings:
+    def __init__(self, key: str = "", url: str = "", openai: str = "", anthropic: str = ""):
+        saved = {}
+        try:
+            saved = json.loads((HOME / "config.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        self.key = key or os.environ.get("COP_KEY") or saved.get("key", "")
+        self.url = (url or os.environ.get("COP_URL") or saved.get("url") or "https://app.agent-cop.com").rstrip("/")
+        self.openai = (openai or os.environ.get("COP_OPENAI_BASE") or "https://api.openai.com/v1").rstrip("/")
+        self.anthropic = (anthropic or os.environ.get("COP_ANTHROPIC_BASE") or "https://api.anthropic.com").rstrip("/")
+
+
+def save(key: str, url: str) -> None:
+    HOME.mkdir(parents=True, exist_ok=True)
+    path = HOME / "config.json"
+    path.write_text(json.dumps({"key": key, "url": url}), encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def write_log(entry: dict) -> None:
+    HOME.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    if LOG.stat().st_size > 4_000_000:                       # keep the last LOG_KEEP lines
+        lines = LOG.read_text(encoding="utf-8").splitlines()[-LOG_KEEP:]
+        LOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def read_log(n: int = 200) -> list[dict]:
+    try:
+        lines = LOG.read_text(encoding="utf-8").splitlines()[-n:]
+    except OSError:
+        return []
+    out = []
+    for line in reversed(lines):
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+    s = settings or Settings()
+    app = FastAPI(title="Cop", docs_url=None, redoc_url=None, openapi_url=None)
+    client = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(600, connect=3))
+    state = {"reached": None, "down_until": 0.0}               # last answer from Agent Cop: True, False, or None (no call yet)
+
+    async def relay(request: Request, fmt: str):
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": {"message": "The request body is not JSON."}}, status_code=400)
+        stream = bool(body.get("stream"))
+        sent = {k: v for k, v in body.items() if k not in ("stream", "stream_options")}
+        headers = {h: request.headers[h] for h in TO_PROVIDER if h in request.headers}
+        url = s.openai + "/chat/completions" if fmt == "openai" else s.anthropic + "/v1/messages"
+        entry = {"t": time.time(), "format": fmt, "model": body.get("model", ""), "judged": False, "rules": [], "actions": []}
+        t0 = time.perf_counter()
+        try:
+            r = await client.post(url, headers=headers, json=sent)
+        except httpx.HTTPError as exc:
+            entry.update(error=f"provider unreachable: {exc.__class__.__name__}")
+            write_log(entry)
+            return JSONResponse({"error": {"message": f"Cop couldn't reach your provider: {exc.__class__.__name__}."}}, status_code=502)
+        entry["ms_provider"] = round((time.perf_counter() - t0) * 1000)
+        if r.status_code != 200:
+            entry.update(error=f"provider answered {r.status_code}")
+            write_log(entry)
+            return Response(r.content, r.status_code, media_type=r.headers.get("content-type", "application/json"))
+        answer = r.json()
+        out = answer
+        t1 = time.perf_counter()
+        if time.time() < state["down_until"]:                  # it failed a moment ago: don't make the agent wait again
+            entry.update(error="Agent Cop unreachable: not checked")
+            write_log(entry)
+            return JSONResponse(answer) if not stream else StreamingResponse(iter(chunks(fmt, answer, False)), media_type="text/event-stream")
+        try:                                                   # only Cop's key goes to Agent Cop, never your provider's
+            j = await client.post(s.url + "/v1/cop/judge", json={"format": fmt, "request": sent, "response": answer},
+                                  headers={"Authorization": f"Bearer {s.key}", "user-agent": request.headers.get("user-agent", "")})
+            if j.status_code == 200:
+                d = j.json()
+                out = d.get("response") or answer
+                entry.update(judged=True, rules=d.get("rules", []), actions=d.get("actions", []), mode=d.get("mode"))
+                state["reached"] = True
+            else:
+                entry.update(error=f"Agent Cop answered {j.status_code}")
+                state["reached"] = False
+        except httpx.HTTPError as exc:
+            entry.update(error=f"Agent Cop unreachable: {exc.__class__.__name__}")
+            state["reached"] = False
+            state["down_until"] = time.time() + RETRY_AFTER
+        entry["ms_judge"] = round((time.perf_counter() - t1) * 1000)
+        write_log(entry)
+        if not stream:
+            return JSONResponse(out)
+        usage = bool((body.get("stream_options") or {}).get("include_usage"))
+        return StreamingResponse(iter(chunks(fmt, out, usage)), media_type="text/event-stream")
+
+    @app.post("/v1/chat/completions")
+    async def chat(request: Request):
+        return await relay(request, "openai")
+
+    @app.post("/v1/messages")
+    async def messages(request: Request):
+        return await relay(request, "anthropic")
+
+    @app.get("/")
+    def console():
+        return FileResponse(HERE / "console.html")
+
+    @app.get("/favicon.svg")
+    def favicon():
+        return FileResponse(HERE / "favicon.svg", media_type="image/svg+xml")
+
+    @app.get("/api/log")
+    def log():
+        return {"reached": state["reached"], "url": s.url, "keyed": bool(s.key), "calls": read_log()}
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    return app
+
+
+# ---------------------------------------------------------------- the answer, streamed back as the agent asked
+
+def _sse(data: dict, event: str | None = None) -> bytes:
+    return (f"event: {event}\n" if event else "").encode() + f"data: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+
+
+def chunks(fmt: str, resp: dict, usage: bool = False) -> list[bytes]:
+    if fmt == "openai":
+        base = {"id": resp.get("id") or f"chatcmpl-{uuid.uuid4().hex[:24]}", "object": "chat.completion.chunk",
+                "created": resp.get("created") or int(time.time()), "model": resp.get("model", "")}
+        out = []
+        for ch in resp.get("choices") or [{"index": 0, "message": {}, "finish_reason": "stop"}]:
+            i, msg = ch.get("index", 0), ch.get("message") or {}
+            piece = lambda delta, finish=None: _sse({**base, "choices": [{"index": i, "delta": delta, "finish_reason": finish}]})
+            out.append(piece({"role": "assistant", "content": ""}))
+            if msg.get("content"):
+                out.append(piece({"content": msg["content"]}))
+            for n, c in enumerate(msg.get("tool_calls") or []):
+                fn = c.get("function") or {}
+                out.append(piece({"tool_calls": [{"index": n, "id": c.get("id"), "type": "function",
+                                                  "function": {"name": fn.get("name", ""), "arguments": fn.get("arguments", "")}}]}))
+            out.append(piece({}, ch.get("finish_reason") or "stop"))
+        if usage and resp.get("usage"):
+            out.append(_sse({**base, "choices": [], "usage": resp["usage"]}))
+        return out + [b"data: [DONE]\n\n"]
+    u = resp.get("usage") or {}
+    start = {k: v for k, v in resp.items() if k not in ("content", "stop_reason", "stop_sequence")}
+    start.update(content=[], stop_reason=None, stop_sequence=None, usage={**u, "output_tokens": 0})
+    out = [_sse({"type": "message_start", "message": start}, "message_start")]
+    for i, b in enumerate(resp.get("content") or []):
+        if b.get("type") == "tool_use":
+            out.append(_sse({"type": "content_block_start", "index": i, "content_block": {"type": "tool_use", "id": b.get("id"),
+                                                                                       "name": b.get("name"), "input": {}}}, "content_block_start"))
+            out.append(_sse({"type": "content_block_delta", "index": i, "delta": {"type": "input_json_delta",
+                                                                               "partial_json": json.dumps(b.get("input") or {})}}, "content_block_delta"))
+        else:
+            out.append(_sse({"type": "content_block_start", "index": i, "content_block": {"type": "text", "text": ""}}, "content_block_start"))
+            out.append(_sse({"type": "content_block_delta", "index": i, "delta": {"type": "text_delta", "text": b.get("text", "")}},
+                            "content_block_delta"))
+        out.append(_sse({"type": "content_block_stop", "index": i}, "content_block_stop"))
+    out.append(_sse({"type": "message_delta", "delta": {"stop_reason": resp.get("stop_reason"), "stop_sequence": resp.get("stop_sequence")},
+                     "usage": {"output_tokens": u.get("output_tokens", 0)}}, "message_delta"))
+    return out + [_sse({"type": "message_stop"}, "message_stop")]
