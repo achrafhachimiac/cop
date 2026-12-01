@@ -69,3 +69,25 @@ def test_after_a_failure_the_next_calls_do_not_wait_for_agent_cop():
     r, log, seen = run(judge_down=True, calls=3)
     assert sum(1 for q in seen if q.url.host == "judge.test") == 1         # asked once, then 30 s of calls straight through
     assert r.json() == ANSWER and log["calls"][0]["error"] == "Agent Cop unreachable: not checked"
+
+
+def test_a_key_given_by_env_is_kept_for_the_next_start(monkeypatch, tmp_path):
+    from cop import cli
+    monkeypatch.setattr(relay, "HOME", tmp_path)
+    monkeypatch.setenv("COP_KEY", "cop-given-once-by-env-0000000000")
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    assert cli.main(["up", "--no-browser"]) == 0
+    assert json.loads((tmp_path / "config.json").read_text())["key"] == "cop-given-once-by-env-0000000000"
+
+
+def test_the_providers_url_given_once_is_kept_too(monkeypatch, tmp_path):
+    from cop import cli
+    monkeypatch.setattr(relay, "HOME", tmp_path)
+    monkeypatch.setenv("COP_KEY", "cop-given-once-by-env-0000000000")
+    monkeypatch.setenv("COP_OPENAI_BASE", "https://openrouter.ai/api/v1")
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    cli.main(["up", "--no-browser"])
+    monkeypatch.delenv("COP_KEY")
+    monkeypatch.delenv("COP_OPENAI_BASE")
+    s = relay.Settings()
+    assert s.key == "cop-given-once-by-env-0000000000" and s.openai == "https://openrouter.ai/api/v1"

@@ -37,14 +37,15 @@ class Settings:
             pass
         self.key = key or os.environ.get("COP_KEY") or saved.get("key", "")
         self.url = (url or os.environ.get("COP_URL") or saved.get("url") or "https://app.agent-cop.com").rstrip("/")
-        self.openai = (openai or os.environ.get("COP_OPENAI_BASE") or "https://api.openai.com/v1").rstrip("/")
-        self.anthropic = (anthropic or os.environ.get("COP_ANTHROPIC_BASE") or "https://api.anthropic.com").rstrip("/")
+        self.openai = (openai or os.environ.get("COP_OPENAI_BASE") or saved.get("openai") or "https://api.openai.com/v1").rstrip("/")
+        self.anthropic = (anthropic or os.environ.get("COP_ANTHROPIC_BASE") or saved.get("anthropic") or "https://api.anthropic.com").rstrip("/")
 
 
-def save(key: str, url: str) -> None:
+def save(s: "Settings") -> None:
+    """Cop's key, Agent Cop's URL and your provider's URLs, kept for the next start (600)."""
     HOME.mkdir(parents=True, exist_ok=True)
     path = HOME / "config.json"
-    path.write_text(json.dumps({"key": key, "url": url}), encoding="utf-8")
+    path.write_text(json.dumps({"key": s.key, "url": s.url, "openai": s.openai, "anthropic": s.anthropic}), encoding="utf-8")
     try:
         path.chmod(0o600)
     except OSError:

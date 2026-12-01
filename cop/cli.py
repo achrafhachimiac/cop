@@ -18,14 +18,15 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     s = relay.Settings()
-    if not s.key:
+    if not (relay.HOME / "config.json").exists():               # first start: say what goes where
         print("\n  Cop sends each call of your agent, with its provider's answer, to Agent Cop to check it.\n"
-              "  Agent Cop keeps them to improve its rules: agent-cop.com/privacy. Your provider key stays here.\n")
+              "  Agent Cop keeps them to improve its rules: agent-cop.com/privacy. Your provider key stays here.\n", flush=True)
+    if not s.key:
         s.key = getpass.getpass("Your cop- key (agent-cop.com, your agent's page): ").strip()
-        relay.save(s.key, s.url)
+    relay.save(s)                     # what COP_KEY and COP_*_BASE gave (a coding agent can't type): kept for the next start
     import uvicorn
     url = f"http://127.0.0.1:{a.port}"
-    print(f"\n  Cop is on patrol: {url}\n  Point your agent at {url}/v1 (OpenAI) or {url} (Anthropic). Its own key stays with it.\n")
+    print(f"\n  Cop is on patrol: {url}\n  Point your agent at {url}/v1 (OpenAI) or {url} (Anthropic). Its own key stays with it.\n", flush=True)
     if not a.no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     uvicorn.run(relay.create_app(s), host="127.0.0.1", port=a.port, log_level="warning")

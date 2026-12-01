@@ -21,18 +21,35 @@ Your model key never leaves your machine.
 
 ![How Cop checks a call: your agent calls the Cop relay on your machine; the relay sends the call to your model provider with your key, and the request and answer to Agent Cop with your cop- key only; Agent Cop sends back its verdict.](docs/architecture.svg)
 
-## Quick setup
+## Quick setup: one prompt
+
+Paste this to Claude Code or Codex. It sets Cop up for your agent and tells you what it's doing at each step.
+
+```text
+Set up Cop for my AI agent: https://github.com/agent-cop/cop
+Before each step, tell me in one short sentence what you are doing and why.
+
+1. Install Cop: pipx install git+https://github.com/agent-cop/cop.git
+   (no pipx: pip install git+https://github.com/agent-cop/cop.git).
+2. Find where my agent sets its model provider's base URL, and tell me which provider it uses.
+3. Ask me for my cop- key (agent-cop.com, my agent's page). Never print it or write it into my code.
+4. Start Cop in the background: cop up --no-browser, with the key in the COP_KEY environment variable.
+   If my agent's URL is not https://api.openai.com/v1 or https://api.anthropic.com, also set
+   COP_OPENAI_BASE (or COP_ANTHROPIC_BASE) to it. Cop listens on http://127.0.0.1:4141 and remembers all this.
+5. Show me the change, then point my agent at http://127.0.0.1:4141/v1 (Anthropic SDK: http://127.0.0.1:4141).
+   Keep my provider key as it is.
+6. Run my agent once and check that http://127.0.0.1:4141/api/log shows the call with "judged": true.
+7. Tell me what you changed, what Cop sends to Agent Cop, how to stop Cop, and open http://127.0.0.1:4141.
+```
+
+Or by hand:
 
 ```bash
 pipx install git+https://github.com/agent-cop/cop.git
 cop up
 ```
 
-No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too.
-
-Paste your `cop-` key (agent-cop.com, your agent's page), then point your agent at `http://127.0.0.1:4141/v1`. Done. The console is at `http://127.0.0.1:4141`.
-
-Anthropic SDKs: use `http://127.0.0.1:4141` as the base URL.
+No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too. Paste your `cop-` key (agent-cop.com, your agent's page), then point your agent at `http://127.0.0.1:4141/v1` (Anthropic SDKs: `http://127.0.0.1:4141`). The console is at `http://127.0.0.1:4141`.
 
 ## What goes where
 
