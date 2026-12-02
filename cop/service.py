@@ -180,8 +180,46 @@ def stop() -> int:
 
 
 def _cop() -> str:
-    """How to type cop here: `cop`, or `python -m cop` when pip left it off the PATH."""
-    return "cop" if shutil.which("cop") else f"{Path(sys.executable).stem.replace('pythonw', 'python')} -m cop"
+    return cop_cmd()
+
+
+def cop_cmd() -> str:
+    """How to type cop here: `cop`, or a command that runs this same Python with `-m cop` when pip left cop off the PATH.
+    `python` only when it is this interpreter: on Windows it is often the Microsoft Store alias, which runs no Python
+    (02/12/2026, client test: `python -m cop start` failed where `py -3.12 -m cop start` worked)."""
+    if shutil.which("cop"):
+        return "cop"
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe":
+        exe = exe.with_name("python.exe")
+    for name in ("python", "python3"):
+        found = shutil.which(name)
+        if found and _same_file(found, exe):
+            return f"{name} -m cop"
+    launcher = _py_launcher(exe)
+    if launcher:
+        return f"{launcher} -m cop"
+    return f'"{exe}" -m cop' if " " in str(exe) else f"{exe} -m cop"
+
+
+def _same_file(a: str | Path, b: str | Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _py_launcher(exe: Path) -> str | None:
+    """`py -X.Y` when the Windows launcher runs this same interpreter (not a venv's, nor another X.Y install)."""
+    if os.name != "nt" or not shutil.which("py"):
+        return None
+    flag = f"-{sys.version_info.major}.{sys.version_info.minor}"
+    try:
+        out = subprocess.run(["py", flag, "-c", "import sys; print(sys.executable)"], capture_output=True, text=True,
+                             timeout=10, creationflags=0x08000000).stdout.strip()     # no window, even from pythonw
+    except Exception:  # noqa: BLE001 - only a hint: never a reason for cop start or cop stop to fail
+        return None
+    return f"py {flag}" if isinstance(out, str) and out and _same_file(out, exe) else None
 
 
 def _install_login(port: int) -> None:

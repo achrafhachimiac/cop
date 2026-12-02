@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import getpass
-from pathlib import Path
 import shutil
 import sys
 import threading
@@ -32,7 +31,8 @@ def prepare(again: str) -> relay.Settings:
             print(f"  {why}. Calls go through unchecked; run {again} again later.", flush=True)
     relay.save(s)                     # what COP_KEY and COP_*_BASE gave (a coding agent can't type): kept for the next start
     if not shutil.which("cop"):       # pip on Windows puts cop.exe in a folder that is often not on PATH
-        print(f"  The cop command is not on your PATH: use  {Path(sys.executable).stem} -m cop {again.split()[-1]}", flush=True)
+        from .service import cop_cmd
+        print(f"  The cop command is not on your PATH: use  {cop_cmd()} {again.split()[-1]}", flush=True)
     return s
 
 

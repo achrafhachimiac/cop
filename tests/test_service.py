@@ -75,6 +75,41 @@ def test_start_stops_waiting_when_the_watchdog_stops(monkeypatch, tmp_path, caps
     assert "did not answer" in capsys.readouterr().out
 
 
+def _paths(monkeypatch, tmp_path, on_path: dict, launcher=None):
+    exe = tmp_path / "Python312" / "python.exe"
+    exe.parent.mkdir()
+    exe.write_text("")
+    stub = tmp_path / "WindowsApps" / "python.exe"            # the Microsoft Store alias: another file, runs no Python
+    stub.parent.mkdir()
+    stub.write_text("")
+    files = {"exe": str(exe), "stub": str(stub)}
+    monkeypatch.setattr(service.sys, "executable", str(exe.with_name("pythonw.exe")))
+    monkeypatch.setattr(service.shutil, "which", lambda name: files.get(on_path.get(name, ""), on_path.get(name)))
+    monkeypatch.setattr(service, "_py_launcher", lambda exe: launcher)
+    return exe
+
+
+def test_the_hint_is_cop_when_it_is_on_the_path(monkeypatch, tmp_path):
+    _paths(monkeypatch, tmp_path, {"cop": "C:/x/cop.exe", "python": "stub"})
+    assert service.cop_cmd() == "cop"
+
+
+def test_the_hint_says_python_only_when_it_is_this_python(monkeypatch, tmp_path):
+    _paths(monkeypatch, tmp_path, {"python": "exe"})
+    assert service.cop_cmd() == "python -m cop"
+
+
+def test_the_hint_skips_the_store_alias_for_the_py_launcher(monkeypatch, tmp_path):
+    _paths(monkeypatch, tmp_path, {"python": "stub"}, launcher="py -3.12")
+    assert service.cop_cmd() == "py -3.12 -m cop"
+
+
+def test_the_hint_falls_back_to_the_full_path(monkeypatch, tmp_path):
+    exe = _paths(monkeypatch, tmp_path, {"python": "stub"})
+    hint = service.cop_cmd()
+    assert hint.endswith(" -m cop") and str(exe) in hint and "WindowsApps" not in hint
+
+
 def test_start_does_not_run_a_second_cop(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(relay, "HOME", tmp_path)
     monkeypatch.setattr(service, "healthy", lambda port, wait=0.0: True)
