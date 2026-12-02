@@ -10,7 +10,7 @@
 - **behaviour analysis**: Cop learns your agent's habits and flags what is off its beat (12)
 - and more: memory, cost, agent-to-agent, drift (50)
 
-No account needed: `cop start` gets its own key, and every call is judged in Audit mode. With an account on [agent-cop.com](https://app.agent-cop.com/signup), you also get alerts, the online dashboard and a mode per agent:
+No account needed: `cop start` gets its own key, and every call is judged in Audit mode. With [an account](https://app.agent-cop.com/signup) on agent-cop.com, you also get alerts, the online dashboard and a mode per agent:
 
 | Mode | What Cop does |
 |---|---|
