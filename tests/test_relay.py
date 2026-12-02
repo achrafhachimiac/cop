@@ -150,4 +150,4 @@ def test_python_dash_m_cop_starts_the_same_relay(monkeypatch, tmp_path, capsys):
         runpy.run_module("cop", run_name="__main__")
     except SystemExit as e:
         assert e.code == 0
-    assert "-m cop up" in capsys.readouterr().out
+    assert "-m cop up" in capsys.readouterr().out             # "use  python -m cop up"

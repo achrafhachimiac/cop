@@ -10,7 +10,7 @@
 - **behaviour analysis**: Cop learns your agent's habits and flags what is off its beat (12)
 - and more: memory, cost, agent-to-agent, drift (50)
 
-No account needed: `cop up` gets its own key, and every call is judged in Audit mode. With an account on agent-cop.com, you also get alerts, the online dashboard and a mode per agent:
+No account needed: `cop start` gets its own key, and every call is judged in Audit mode. With an account on agent-cop.com, you also get alerts, the online dashboard and a mode per agent:
 
 | Mode | What Cop does |
 |---|---|
@@ -34,7 +34,8 @@ Before each step, tell me in one short sentence what you are doing and why.
 2. Find where my agent sets its model provider's base URL, and tell me which provider it uses.
 3. Ask me if I have an Agent Cop account. If I do, ask for my cop- key and put it in the COP_KEY environment
    variable; never print it or write it into my code. If I don't, skip this: Cop gets its own key.
-4. Start Cop in the background: cop up --no-browser (if cop is not found: python -m cop up --no-browser).
+4. Start Cop: cop start (if cop is not found: python -m cop start). It runs in the background, starts again if it
+   stops, and starts with my session.
    If my agent's URL is not https://api.openai.com/v1 or https://api.anthropic.com, also set
    COP_OPENAI_BASE (or COP_ANTHROPIC_BASE) to it. Cop listens on http://127.0.0.1:4141 and remembers all this.
 5. Show me the change, then point my agent at http://127.0.0.1:4141/v1 (Anthropic SDK: http://127.0.0.1:4141).
@@ -47,10 +48,12 @@ Or by hand:
 
 ```bash
 pipx install git+https://github.com/agent-cop/cop.git
-cop up
+cop start
 ```
 
-No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too; if `cop` is then not found (pip on Windows), run `python -m cop up`. With no `COP_KEY`, Cop gets its own key, no account needed. Then point your agent at `http://127.0.0.1:4141/v1` (Anthropic SDKs: `http://127.0.0.1:4141`). The console is at `http://127.0.0.1:4141`.
+No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too; if `cop` is then not found (pip on Windows), run `python -m cop start`. With no `COP_KEY`, Cop gets its own key, no account needed. Then point your agent at `http://127.0.0.1:4141/v1` (Anthropic SDKs: `http://127.0.0.1:4141`). The console is at `http://127.0.0.1:4141`.
+
+Cop runs in the background, starts again within seconds if it stops, and starts with your session (no admin rights needed), so your agent never loses its model because Cop stopped. `cop stop` stops it and removes that; `cop up` runs it in a terminal instead.
 
 ## What goes where
 
