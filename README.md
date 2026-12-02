@@ -1,6 +1,6 @@
 # Cop
 
-**Cop secures your AI agent.** It sits between your agent and its model as a proxy, and Agent Cop checks every call against **138 rules**, mapped to MITRE ATLAS and the OWASP Top 10 for agentic applications:
+**Cop secures your AI agent.** It sits between your agent and its model as a proxy, and [Agent Cop](https://agent-cop.com) checks every call against **138 rules**, mapped to MITRE ATLAS and the OWASP Top 10 for agentic applications:
 
 - prompt injection in what your agent reads (19 rules)
 - risky actions: shell, payments, deletions (24)
@@ -10,7 +10,7 @@
 - **behaviour analysis**: Cop learns your agent's habits and flags what is off its beat (12)
 - and more: memory, cost, agent-to-agent, drift (50)
 
-No account needed: `cop start` gets its own key, and every call is judged in Audit mode. With an account on agent-cop.com, you also get alerts, the online dashboard and a mode per agent:
+No account needed: `cop start` gets its own key, and every call is judged in Audit mode. With an account on [agent-cop.com](https://app.agent-cop.com/signup), you also get alerts, the online dashboard and a mode per agent:
 
 | Mode | What Cop does |
 |---|---|
