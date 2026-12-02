@@ -18,7 +18,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
 HOME = Path(os.environ.get("COP_HOME") or Path.home() / ".cop")
 LOG = HOME / "log.jsonl"
@@ -169,7 +169,21 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         return await relay(request, "anthropic")
 
     @app.get("/")
-    def console():
+    async def console():
+        """The console is Agent Cop's own, on this agent: a one-time link asked with Cop's key. If Agent Cop can't be
+        reached, this machine's log instead (/local)."""
+        if s.key:
+            try:
+                r = await client.post(s.url + "/v1/cop/console-link", headers={"Authorization": f"Bearer {s.key}"}, timeout=10)
+                url = r.json().get("url", "") if r.status_code == 200 else ""
+                if url.startswith(s.url + "/k/"):
+                    return RedirectResponse(url, status_code=303)
+            except (httpx.HTTPError, ValueError):
+                pass
+        return FileResponse(HERE / "console.html")
+
+    @app.get("/local")
+    def local_log():
         return FileResponse(HERE / "console.html")
 
     @app.get("/favicon.svg")

@@ -51,7 +51,7 @@ pipx install git+https://github.com/agent-cop/cop.git
 cop start
 ```
 
-No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too; if `cop` is then not found (pip on Windows), run `python -m cop start`. With no `COP_KEY`, Cop gets its own key, no account needed. Then point your agent at `http://127.0.0.1:4141/v1` (Anthropic SDKs: `http://127.0.0.1:4141`). The console is at `http://127.0.0.1:4141`.
+No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too; if `cop` is then not found (pip on Windows), run `python -m cop start`. With no `COP_KEY`, Cop gets its own key, no account needed. Then point your agent at `http://127.0.0.1:4141/v1` (Anthropic SDKs: `http://127.0.0.1:4141`). Open `http://127.0.0.1:4141`: it is Agent Cop's console, on your agent (its background check, risks, tools, behaviour and logbook), opened with Cop's key, no account needed.
 
 Cop runs in the background, starts again within seconds if it stops, and starts with your session (no admin rights needed), so your agent never loses its model because Cop stopped. `cop stop` stops it and removes that; `cop up` runs it in a terminal instead.
 

@@ -151,3 +151,23 @@ def test_python_dash_m_cop_starts_the_same_relay(monkeypatch, tmp_path, capsys):
     except SystemExit as e:
         assert e.code == 0
     assert "-m cop up" in capsys.readouterr().out             # "use  python -m cop up"
+
+
+def test_the_console_is_agent_cops_own_and_the_local_log_when_it_cant_be_reached():
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/cop/console-link":
+            assert req.headers["authorization"] == "Bearer cop-test"            # Cop's key, never the provider's
+            return httpx.Response(200, json={"url": "https://judge.test/k/one-time"})
+        return httpx.Response(200, json={})
+
+    async def go(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:4141") as c:
+            return await c.get("/", follow_redirects=False)
+    s = relay.Settings(key="cop-test", url="https://judge.test", openai="https://provider.test/v1")
+    r = asyncio.run(go(relay.create_app(s, transport=httpx.MockTransport(handler))))
+    assert r.status_code == 303 and r.headers["location"] == "https://judge.test/k/one-time"
+
+    def down(req):
+        raise httpx.ConnectError("down")
+    r = asyncio.run(go(relay.create_app(s, transport=httpx.MockTransport(down))))
+    assert r.status_code == 200 and b"<html" in r.content.lower()              # this machine's log instead
