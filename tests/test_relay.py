@@ -91,3 +91,47 @@ def test_the_providers_url_given_once_is_kept_too(monkeypatch, tmp_path):
     monkeypatch.delenv("COP_OPENAI_BASE")
     s = relay.Settings()
     assert s.key == "cop-given-once-by-env-0000000000" and s.openai == "https://openrouter.ai/api/v1"
+
+
+def test_without_a_key_cop_gets_one_without_an_account(monkeypatch, tmp_path):
+    """The relay does Agent Cop's small proof of work by itself and keeps the key it gets."""
+    import hashlib
+    from cop import cli
+    monkeypatch.setattr(relay, "HOME", tmp_path)
+    monkeypatch.delenv("COP_KEY", raising=False)
+    monkeypatch.setattr(relay, "POW_BITS", 8)
+    got = {}
+
+    def post(url, json=None, timeout=None):
+        got.update(url=url, **json)
+        h = int.from_bytes(hashlib.sha256(f"agent-cop:{json['install']}:{json['day']}:{json['nonce']}".encode()).digest(), "big")
+        assert h >> (256 - 8) == 0                                          # the work was done
+        return httpx.Response(200, json={"key": "cop-anon-given", "mode": "audit"})
+    monkeypatch.setattr(relay.httpx, "post", post)
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    assert cli.main(["up", "--no-browser"]) == 0
+    assert got["url"].endswith("/v1/cop/anon-key") and len(got["install"]) == 32
+    assert json.loads((tmp_path / "config.json").read_text())["key"] == "cop-anon-given"
+
+
+def test_a_limit_from_agent_cop_pauses_the_checks_and_the_agent_goes_on():
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        if req.url.host == "provider.test":
+            return httpx.Response(200, json=ANSWER)
+        return httpx.Response(429, headers={"Retry-After": "120"}, json={"error": "Too many anonymous calls right now."})
+
+    s = relay.Settings(key="cop-anon-x", url="https://judge.test", openai="https://provider.test/v1")
+    app = relay.create_app(s, transport=httpx.MockTransport(handler))
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:4141") as c:
+            rs = [await c.post("/v1/chat/completions", json={"model": "m", "messages": [{"role": "user", "content": "hi"}]})
+                  for _ in range(3)]
+            return rs, (await c.get("/api/log")).json()
+    rs, log = asyncio.run(go())
+    assert all(r.status_code == 200 and r.json() == ANSWER for r in rs)
+    assert sum(1 for q in seen if q.url.host == "judge.test") == 1             # asked once, then left alone for a while
+    assert log["anonymous"] is True and "limit" in log["calls"][0]["error"]

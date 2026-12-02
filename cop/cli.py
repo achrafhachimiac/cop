@@ -1,8 +1,9 @@
-"""cop up: starts the relay on this machine and opens its console. The first time, it asks for your cop- key once."""
+"""cop up: starts the relay on this machine and opens its console. With no cop- key, it gets one without an account."""
 from __future__ import annotations
 
 import argparse
 import getpass
+import sys
 import threading
 import webbrowser
 
@@ -21,8 +22,17 @@ def main(argv: list[str] | None = None) -> int:
     if not (relay.HOME / "config.json").exists():               # first start: say what goes where
         print("\n  Cop sends each call of your agent, with its provider's answer, to Agent Cop to check it.\n"
               "  Agent Cop keeps them to improve its rules: agent-cop.com/privacy. Your provider key stays here.\n", flush=True)
-    if not s.key:
-        s.key = getpass.getpass("Your cop- key (agent-cop.com, your agent's page): ").strip()
+    if not s.key:                     # no account needed: Cop gets its own key, judged in Audit mode
+        print("  No account needed: Cop is getting its own key (a second or two)...", flush=True)
+        s.key, why = relay.anonymous_key(s)
+        if s.key:
+            print("  Done. Calls are judged in Audit mode. Alerts and the online dashboard come with an account "
+                  "(agent-cop.com): set COP_KEY to its cop- key.", flush=True)
+        elif sys.stdin.isatty():
+            print(f"  {why}.", flush=True)
+            s.key = getpass.getpass("Your cop- key (agent-cop.com, your agent's page), or Enter to go on unchecked: ").strip()
+        else:
+            print(f"  {why}. Calls go through unchecked; run cop up again later.", flush=True)
     relay.save(s)                     # what COP_KEY and COP_*_BASE gave (a coding agent can't type): kept for the next start
     import uvicorn
     url = f"http://127.0.0.1:{a.port}"

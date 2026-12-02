@@ -8,8 +8,10 @@ If Agent Cop can't be reached, your agent gets the provider's answer unchanged a
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import secrets
 import time
 import uuid
 from pathlib import Path
@@ -50,6 +52,27 @@ def save(s: "Settings") -> None:
         path.chmod(0o600)
     except OSError:
         pass
+
+
+POW_BITS = 20                     # Agent Cop asks a small proof of work for a key without an account: a second or two, once
+
+
+def anonymous_key(s: "Settings") -> tuple[str, str]:
+    """(key, "") or ("", why): a key without an account, for this installation. Calls are judged in Audit mode."""
+    install, on = secrets.token_hex(16), time.strftime("%Y-%m-%d", time.gmtime())
+    n = 0
+    while int.from_bytes(hashlib.sha256(f"agent-cop:{install}:{on}:{n}".encode()).digest(), "big") >> (256 - POW_BITS):
+        n += 1
+    try:
+        r = httpx.post(s.url + "/v1/cop/anon-key", json={"install": install, "day": on, "nonce": str(n)}, timeout=20)
+    except httpx.HTTPError as exc:
+        return "", f"Agent Cop can't be reached ({exc.__class__.__name__})"
+    if r.status_code != 200:
+        try:
+            return "", r.json().get("error") or f"Agent Cop answered {r.status_code}"
+        except ValueError:
+            return "", f"Agent Cop answered {r.status_code}"
+    return r.json().get("key", ""), ""
 
 
 def write_log(entry: dict) -> None:
@@ -107,7 +130,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         out = answer
         t1 = time.perf_counter()
         if time.time() < state["down_until"]:                  # it failed a moment ago: don't make the agent wait again
-            entry.update(error="Agent Cop unreachable: not checked")
+            entry.update(error=state.get("down_why") or "Agent Cop unreachable: not checked")
             write_log(entry)
             return JSONResponse(answer) if not stream else StreamingResponse(iter(chunks(fmt, answer, False)), media_type="text/event-stream")
         try:                                                   # only Cop's key goes to Agent Cop, never your provider's
@@ -118,6 +141,10 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                 out = d.get("response") or answer
                 entry.update(judged=True, rules=d.get("rules", []), actions=d.get("actions", []), mode=d.get("mode"))
                 state["reached"] = True
+            elif j.status_code in (413, 429):              # over a limit: calls go through unchecked for a while
+                entry.update(error=f"Agent Cop's limit: {_why(j)}")
+                state["down_until"] = time.time() + _retry_after(j)
+                state["down_why"] = "Agent Cop's limit: not checked for a while"
             else:
                 entry.update(error=f"Agent Cop answered {j.status_code}")
                 state["reached"] = False
@@ -125,6 +152,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             entry.update(error=f"Agent Cop unreachable: {exc.__class__.__name__}")
             state["reached"] = False
             state["down_until"] = time.time() + RETRY_AFTER
+            state["down_why"] = "Agent Cop unreachable: not checked"
         entry["ms_judge"] = round((time.perf_counter() - t1) * 1000)
         write_log(entry)
         if not stream:
@@ -150,13 +178,28 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     @app.get("/api/log")
     def log():
-        return {"reached": state["reached"], "url": s.url, "keyed": bool(s.key), "calls": read_log()}
+        return {"reached": state["reached"], "url": s.url, "keyed": bool(s.key), "anonymous": s.key.startswith("cop-anon-"),
+                "calls": read_log()}
 
     @app.get("/api/health")
     def health():
         return {"ok": True}
 
     return app
+
+
+def _why(r: httpx.Response) -> str:
+    try:
+        return str(r.json().get("error") or r.status_code)
+    except ValueError:
+        return str(r.status_code)
+
+
+def _retry_after(r: httpx.Response) -> float:
+    try:
+        return min(3600.0, max(RETRY_AFTER, float(r.headers.get("retry-after", RETRY_AFTER))))
+    except ValueError:
+        return RETRY_AFTER
 
 
 # ---------------------------------------------------------------- the answer, streamed back as the agent asked

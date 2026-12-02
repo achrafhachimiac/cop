@@ -10,7 +10,7 @@
 - **behaviour analysis**: Cop learns your agent's habits and flags what is off its beat (12)
 - and more: memory, cost, agent-to-agent, drift (50)
 
-Pick a mode per agent on agent-cop.com:
+No account needed: `cop up` gets its own key, and every call is judged in Audit mode. With an account on agent-cop.com, you also get alerts, the online dashboard and a mode per agent:
 
 | Mode | What Cop does |
 |---|---|
@@ -32,8 +32,9 @@ Before each step, tell me in one short sentence what you are doing and why.
 1. Install Cop: pipx install git+https://github.com/agent-cop/cop.git
    (no pipx: pip install git+https://github.com/agent-cop/cop.git).
 2. Find where my agent sets its model provider's base URL, and tell me which provider it uses.
-3. Ask me for my cop- key (agent-cop.com, my agent's page). Never print it or write it into my code.
-4. Start Cop in the background: cop up --no-browser, with the key in the COP_KEY environment variable.
+3. Ask me if I have an Agent Cop account. If I do, ask for my cop- key and put it in the COP_KEY environment
+   variable; never print it or write it into my code. If I don't, skip this: Cop gets its own key.
+4. Start Cop in the background: cop up --no-browser.
    If my agent's URL is not https://api.openai.com/v1 or https://api.anthropic.com, also set
    COP_OPENAI_BASE (or COP_ANTHROPIC_BASE) to it. Cop listens on http://127.0.0.1:4141 and remembers all this.
 5. Show me the change, then point my agent at http://127.0.0.1:4141/v1 (Anthropic SDK: http://127.0.0.1:4141).
@@ -49,7 +50,7 @@ pipx install git+https://github.com/agent-cop/cop.git
 cop up
 ```
 
-No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too. Paste your `cop-` key (agent-cop.com, your agent's page), then point your agent at `http://127.0.0.1:4141/v1` (Anthropic SDKs: `http://127.0.0.1:4141`). The console is at `http://127.0.0.1:4141`.
+No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too. With no `COP_KEY`, Cop gets its own key, no account needed. Then point your agent at `http://127.0.0.1:4141/v1` (Anthropic SDKs: `http://127.0.0.1:4141`). The console is at `http://127.0.0.1:4141`.
 
 ## What goes where
 
@@ -60,6 +61,8 @@ No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too. Paste
 | **Your machine** | Your provider key, and a log of every call (`~/.cop/log.jsonl`). |
 
 If Agent Cop can't be reached, calls go through unchecked and the console says so.
+
+Without an account: Audit mode, up to 1,000 judged calls a day per installation and requests up to 256 KB; calls are kept 30 days. Above a limit, calls go through unchecked for a while.
 
 ## Settings
 

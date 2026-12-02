@@ -44,9 +44,9 @@ async function tick() {
   try { d = await (await fetch("/api/log")).json(); } catch (e) { return; }
   const dot = document.getElementById("dot"), state = document.getElementById("state");
   dot.className = "dot" + (d.reached === true ? " ok" : d.reached === false ? " down" : "");
-  state.textContent = !d.keyed ? "No cop- key: run cop up again."
+  state.textContent = !d.keyed ? "No key: run cop up again."
     : d.reached === false ? "Agent Cop can't be reached: calls pass unchecked."
-    : d.reached ? "On patrol." : "On patrol, waiting for your agent's first call.";
+    : (d.reached ? "On patrol." : "On patrol, waiting for your agent's first call.") + (d.anonymous ? " No account: Audit mode." : "");
   const box = document.getElementById("calls");
   if (!d.calls.length) {
     box.innerHTML = `<p class="empty">Point your agent at <code>${location.origin}/v1</code>. Its own key stays with it.</p>`;
