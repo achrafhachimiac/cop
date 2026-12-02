@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import getpass
+from pathlib import Path
+import shutil
 import sys
 import threading
 import webbrowser
@@ -36,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     relay.save(s)                     # what COP_KEY and COP_*_BASE gave (a coding agent can't type): kept for the next start
     import uvicorn
     url = f"http://127.0.0.1:{a.port}"
+    if not shutil.which("cop"):       # pip on Windows puts cop.exe in a folder that is often not on PATH
+        print(f"  The cop command is not on your PATH: start Cop with  {Path(sys.executable).stem} -m cop up", flush=True)
     print(f"\n  Cop is on patrol: {url}\n  Point your agent at {url}/v1 (OpenAI) or {url} (Anthropic). Its own key stays with it.\n", flush=True)
     if not a.no_browser:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()

@@ -135,3 +135,19 @@ def test_a_limit_from_agent_cop_pauses_the_checks_and_the_agent_goes_on():
     assert all(r.status_code == 200 and r.json() == ANSWER for r in rs)
     assert sum(1 for q in seen if q.url.host == "judge.test") == 1             # asked once, then left alone for a while
     assert log["anonymous"] is True and "limit" in log["calls"][0]["error"]
+
+
+def test_python_dash_m_cop_starts_the_same_relay(monkeypatch, tmp_path, capsys):
+    """pip on Windows leaves cop.exe off the PATH: `python -m cop up` does the same, and cop up says so when it is missing."""
+    import runpy
+    import shutil
+    monkeypatch.setattr(relay, "HOME", tmp_path)
+    monkeypatch.setenv("COP_KEY", "cop-given-once-by-env-0000000000")
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr("sys.argv", ["cop", "up", "--no-browser"])
+    try:
+        runpy.run_module("cop", run_name="__main__")
+    except SystemExit as e:
+        assert e.code == 0
+    assert "-m cop up" in capsys.readouterr().out
