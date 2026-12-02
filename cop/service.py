@@ -16,6 +16,10 @@ from pathlib import Path
 from . import relay
 
 RESTART_AFTER = 2.0            # seconds between a stop and the next start
+# a first start can take half a minute: a fresh install on Windows loads FastAPI cold, twice (watchdog, then Cop), while the
+# antivirus scans the new files (02/12/2026: the watchdog alone took 14 s, so `cop start` gave up at 20 s and said "did not
+# answer" while Cop came on patrol just after)
+STARTUP_WAIT = 90.0
 LABEL = "com.agent-cop.cop"
 
 
@@ -117,15 +121,17 @@ def start(port: int) -> int:
         _install_login(port)
         return 0
     _install_login(port)                       # on macOS and Linux the system starts it right away
+    watchdog = None
     if not running_pid() and not healthy(port, wait=0 if os.name == "nt" else 5):
         cmd = [python_bg(), "-m", "cop", "watch", "--port", str(port)]
         if os.name == "nt":
             flags = 0x00000008 | 0x00000200 | 0x08000000      # detached, new process group, no window
-            subprocess.Popen(cmd, creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             close_fds=True)
+            watchdog = subprocess.Popen(cmd, creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, close_fds=True)
         else:
-            subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if not healthy(port, wait=20):
+            watchdog = subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+    if not _comes_up(port, watchdog):
         print(f"  Cop did not answer on port {port}: see {relay.HOME / 'cop.log'}", flush=True)
         return 1
     print(f"\n  Cop is on patrol: http://127.0.0.1:{port}\n  Point your agent at http://127.0.0.1:{port}/v1 (OpenAI) or "
@@ -133,6 +139,21 @@ def start(port: int) -> int:
           "  Cop runs in the background, starts again within seconds if it stops, and starts with your session.\n"
           f"  To stop it and remove that: {_cop()} stop\n", flush=True)
     return 0
+
+
+def _comes_up(port: int, watchdog: "subprocess.Popen | None") -> bool:
+    """Cop answers within STARTUP_WAIT. False at once if the watchdog this start launched has stopped."""
+    if healthy(port, wait=2):
+        return True
+    print("  Cop is starting (the first start can take half a minute)...", flush=True)
+    end = time.time() + STARTUP_WAIT
+    while time.time() < end:
+        if healthy(port):
+            return True
+        if watchdog is not None and watchdog.poll() is not None:
+            return healthy(port)
+        time.sleep(0.5)
+    return healthy(port)
 
 
 def stop() -> int:

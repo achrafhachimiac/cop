@@ -42,6 +42,39 @@ def test_stop_removes_the_login_start(monkeypatch, tmp_path, capsys):
     assert "cop start" in capsys.readouterr().out
 
 
+class _Watchdog:
+    def __init__(self, stopped: bool = False):
+        self.stopped = stopped
+
+    def poll(self):
+        return 1 if self.stopped else None
+
+
+def _fresh_start(monkeypatch, tmp_path, health, watchdog):
+    monkeypatch.setattr(relay, "HOME", tmp_path)
+    monkeypatch.setattr(service, "_install_login", lambda port: None)
+    monkeypatch.setattr(service, "running_pid", lambda: None)
+    monkeypatch.setattr(service, "healthy", lambda port, wait=0.0: next(health))
+    monkeypatch.setattr(service.subprocess, "Popen", lambda *a, **k: watchdog)
+    monkeypatch.setattr(service.time, "sleep", lambda s: None)
+
+
+def test_start_waits_for_a_slow_first_start(monkeypatch, tmp_path, capsys):
+    # not up for the first 40 checks (a cold first start on Windows), then on patrol: a success, not "did not answer"
+    health = iter([False] * 40 + [True] * 5)
+    _fresh_start(monkeypatch, tmp_path, health, _Watchdog())
+    assert service.start(4141) == 0
+    out = capsys.readouterr().out
+    assert "is starting" in out and "on patrol" in out and "did not answer" not in out
+
+
+def test_start_stops_waiting_when_the_watchdog_stops(monkeypatch, tmp_path, capsys):
+    health = iter([False] * 10)
+    _fresh_start(monkeypatch, tmp_path, health, _Watchdog(stopped=True))
+    assert service.start(4141) == 1
+    assert "did not answer" in capsys.readouterr().out
+
+
 def test_start_does_not_run_a_second_cop(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(relay, "HOME", tmp_path)
     monkeypatch.setattr(service, "healthy", lambda port, wait=0.0: True)
