@@ -54,6 +54,8 @@ No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too; if `c
 
 Cop runs in the background, starts again within seconds if it stops, and starts with your session (no admin rights needed), so your agent never loses its model because Cop stopped. `cop stop` stops it and removes that; `cop up` runs it in a terminal instead.
 
+**Want a hand?** [Book a 15-minute setup call](https://cal.com/agent-cop/cop-setup-call): we put Cop in front of your agent together.
+
 ## n8n
 
 Your AI Agent, its tools and your API key stay as they are. Tested with n8n 3.4.3.
