@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 # headers of your agent that go to your provider (its key among them), never to Agent Cop
 TO_PROVIDER = ("authorization", "x-api-key", "anthropic-version", "anthropic-beta", "openai-organization", "openai-project",
                "http-referer", "x-title")
+PASS_THROUGH = {"models", "embeddings", "moderations"}         # sent to your provider as they are: none of them acts on the world
 
 
 class Settings:
@@ -167,6 +168,27 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     @app.post("/v1/messages")
     async def messages(request: Request):
         return await relay(request, "anthropic")
+
+    @app.api_route("/v1/{path:path}", methods=["GET", "POST"])
+    async def other(path: str, request: Request):
+        """The model list, embeddings and moderations go to your provider as they are, not judged: nothing in them acts on
+        the world. n8n, LangChain and others list the models to check their settings."""
+        anthropic = "x-api-key" in request.headers or "anthropic-version" in request.headers
+        if path.split("/")[0] == "responses":            # n8n's OpenAI Chat Model uses it by default (n8n 3, 03/12/2026)
+            return JSONResponse({"error": {"message": "Cop checks Chat Completions, not the Responses API yet. Switch your "
+                                                      "agent to Chat Completions (n8n: turn off \"Use Responses API\" in the "
+                                                      "OpenAI Chat Model node)."}}, status_code=501)
+        if path.split("/")[0] not in PASS_THROUGH:
+            return JSONResponse({"error": {"message": f"Cop doesn't relay /v1/{path} yet. Chat Completions and Anthropic "
+                                                      "Messages are covered."}}, status_code=501)
+        headers = {h: request.headers[h] for h in TO_PROVIDER + ("content-type",) if h in request.headers}
+        url = (s.anthropic + "/v1" if anthropic else s.openai) + "/" + path
+        try:
+            r = await client.request(request.method, url, headers=headers, content=await request.body(),
+                                     params=dict(request.query_params))
+        except httpx.HTTPError as exc:
+            return JSONResponse({"error": {"message": f"Cop couldn't reach your provider: {exc.__class__.__name__}."}}, status_code=502)
+        return Response(r.content, r.status_code, media_type=r.headers.get("content-type", "application/json"))
 
     @app.get("/")
     async def console():

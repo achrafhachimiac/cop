@@ -171,3 +171,26 @@ def test_the_console_is_agent_cops_own_and_the_local_log_when_it_cant_be_reached
         raise httpx.ConnectError("down")
     r = asyncio.run(go(relay.create_app(s, transport=httpx.MockTransport(down))))
     assert r.status_code == 200 and b"<html" in r.content.lower()              # this machine's log instead
+
+
+def test_the_model_list_goes_to_the_provider_and_other_paths_are_refused():
+    """n8n tests its OpenAI credential and fills its model list with GET /models: the relay passes it on, unjudged."""
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json={"data": [{"id": "gpt-x"}]})
+
+    s = relay.Settings(key="cop-test", url="https://judge.test", openai="https://provider.test/v1")
+    app = relay.create_app(s, transport=httpx.MockTransport(handler))
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:4141") as c:
+            m = await c.get("/v1/models", headers={"Authorization": "Bearer sk-agent-own-provider-key"})
+            r = await c.post("/v1/responses", json={"model": "m", "input": "hi"})
+            return m, r
+    m, r = asyncio.run(go())
+    assert m.status_code == 200 and m.json()["data"][0]["id"] == "gpt-x"
+    assert len(seen) == 1 and str(seen[0].url) == "https://provider.test/v1/models"
+    assert seen[0].headers["authorization"] == "Bearer sk-agent-own-provider-key"      # the provider, never Agent Cop
+    assert r.status_code == 501 and "Use Responses API" in r.json()["error"]["message"]   # not judged, so not relayed

@@ -54,6 +54,21 @@ No pipx? `pip install git+https://github.com/agent-cop/cop.git` works too; if `c
 
 Cop runs in the background, starts again within seconds if it stops, and starts with your session (no admin rights needed), so your agent never loses its model because Cop stopped. `cop stop` stops it and removes that; `cop up` runs it in a terminal instead.
 
+## n8n
+
+Your AI Agent, its tools and your API key stay as they are. Tested with n8n 3.4.3.
+
+**Self-hosted n8n**
+
+1. `cop start` on the machine that runs n8n. Not OpenAI (OpenRouter, Groq, a gateway…)? Start it with `COP_OPENAI_BASE` set to your provider's URL, e.g. `COP_OPENAI_BASE=https://openrouter.ai/api/v1 cop start`.
+2. In your OpenAI credential, set **Base URL** to `http://127.0.0.1:4141/v1`.
+   n8n in Docker Desktop: `http://host.docker.internal:4141/v1`. n8n in Docker on Linux: run it with `--network host` (compose: `network_mode: host`) and keep `127.0.0.1`.
+3. In the **OpenAI Chat Model** node, turn off **Use Responses API**: Cop checks Chat Completions.
+
+Run your workflow, then open `http://127.0.0.1:4141`: every model call, tool call and tool result is there, judged.
+
+**n8n Cloud** can't reach your machine, so it uses Cop online: [sign up](https://app.agent-cop.com/signup), add your agent and give Cop your provider key there. In n8n, set the credential's **API Key** to the agent's `cop-` key and **Base URL** to `https://app.agent-cop.com/v1`, then step 3 above.
+
 ## What goes where
 
 | | |
