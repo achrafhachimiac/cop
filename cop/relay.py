@@ -130,10 +130,11 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         answer = r.json()
         out = answer
         t1 = time.perf_counter()
+        usage = bool((body.get("stream_options") or {}).get("include_usage"))
         if time.time() < state["down_until"]:                  # it failed a moment ago: don't make the agent wait again
             entry.update(error=state.get("down_why") or "Agent Cop unreachable: not checked")
             write_log(entry)
-            return JSONResponse(answer) if not stream else StreamingResponse(iter(chunks(fmt, answer, False)), media_type="text/event-stream")
+            return JSONResponse(answer) if not stream else StreamingResponse(iter(chunks(fmt, answer, usage)), media_type="text/event-stream")
         try:                                                   # only Cop's key goes to Agent Cop, never your provider's
             j = await client.post(s.url + "/v1/cop/judge", json={"format": fmt, "request": sent, "response": answer},
                                   headers={"Authorization": f"Bearer {s.key}", "user-agent": request.headers.get("user-agent", "")})
@@ -158,7 +159,6 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         write_log(entry)
         if not stream:
             return JSONResponse(out)
-        usage = bool((body.get("stream_options") or {}).get("include_usage"))
         return StreamingResponse(iter(chunks(fmt, out, usage)), media_type="text/event-stream")
 
     @app.post("/v1/chat/completions")
